@@ -4,15 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Tag;
-import org.springframework.test.context.TestPropertySource;
 
-/**
- * Tests that wait for the hand-written parts. They are skipped by default. Run them with
- * {@code -DexcludedGroups=}, and remove the tag below once they pass.
- */
-@Tag("handwritten")
-@TestPropertySource(properties = "gateway.budget-enforced=true")
+/** After every test, checks that the budgets, the ledger and the open holds agree. */
 abstract class BudgetSupport extends IntegrationTest {
 
     record Entry(String label, long amount, String model) {

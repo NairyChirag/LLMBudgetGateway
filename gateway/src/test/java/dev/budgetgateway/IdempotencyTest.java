@@ -9,9 +9,7 @@ import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 
-@TestPropertySource(properties = "gateway.budget-enforced=false")
 class IdempotencyTest extends IntegrationTest {
     private static final String KEY = "Idempotency-Key";
     @Autowired
@@ -73,8 +71,9 @@ class IdempotencyTest extends IntegrationTest {
         db.sql("INSERT INTO budgets (team_id, period, limit_amount) VALUES (:t, '2026-01-01', 1)")
                 .param("t", team.id()).update();
         db.sql("""
-                        INSERT INTO attempts (id, request_id, team_id, period, provider, model, hold_amount, state, expires_at)
-                        VALUES (:a, :r, :t, '2026-01-01', 'p', 'm', 1, 'SETTLED', now())
+                        INSERT INTO attempts (id, request_id, team_id, period, provider, model, hold_amount, max_input_tokens,
+                                              input_price, output_price, state, expires_at)
+                        VALUES (:a, :r, :t, '2026-01-01', 'p', 'm', 1, 1, 1, 1, 'SETTLED', now())
                         """)
                 .param("a", UUID.randomUUID()).param("r", UUID.fromString(id)).param("t", team.id()).update();
 

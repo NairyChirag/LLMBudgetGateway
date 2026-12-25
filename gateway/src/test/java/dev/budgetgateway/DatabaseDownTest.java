@@ -14,7 +14,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Has its own Postgres, because it stops it. */
 @DirtiesContext
-@TestPropertySource(properties = {"gateway.budget-enforced=false", "gateway.provider-deadline=30s",
+@TestPropertySource(properties = {"gateway.provider-deadline=30s",
         "gateway.hold-ttl=40s", "spring.datasource.hikari.connection-timeout=1000"})
 class DatabaseDownTest extends TestSupport {
     private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");

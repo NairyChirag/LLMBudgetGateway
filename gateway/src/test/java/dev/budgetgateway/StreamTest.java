@@ -23,6 +23,26 @@ class StreamTest extends BudgetSupport {
     }
 
     @Test
+    void usageIsOnlyPassedOnIfTheAppAskedForIt() {
+        var team = team();
+        assertThat(chat(team, streamBody("one-provider")).body()).doesNotContain("prompt_tokens");
+        String asking = streamBody("one-provider").replace("\"stream\":true",
+                "\"stream\":true,\"stream_options\":{\"include_usage\":true}");
+        assertThat(chat(team, asking).body()).contains("prompt_tokens");
+    }
+
+    /** 21 input tokens x 150, plus 3 chunks of 5 bytes x 600. */
+    @Test
+    void t3_theEstimateIsInputPlusOutputBytes() {
+        A.behave(Behaviour.cutAfter(3));
+        var team = team();
+        var reply = chat(team, streamBody("one-provider"));
+        assertThat(reply.body()).contains("stream_broken").doesNotContain("[DONE]");
+        settled(team);
+        assertThat(ledger(team)).containsExactly(new Entry("ESTIMATED", 12_150, "model-a"));
+    }
+
+    @Test
     void t3_aBrokenStreamIsEstimatedAndNeverRetried() throws Exception {
         A.behave(Behaviour.cutAfter(3));
         var team = team();

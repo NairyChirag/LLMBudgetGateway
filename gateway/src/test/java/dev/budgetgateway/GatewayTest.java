@@ -7,10 +7,8 @@ import dev.budgetgateway.fake.Behaviour.Mode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.test.context.TestPropertySource;
 
-/** Pass-through, keys, validation, retries and fallback. Budgets are off here. */
-@TestPropertySource(properties = "gateway.budget-enforced=false")
+/** Pass-through, keys, validation, retries and fallback. */
 class GatewayTest extends IntegrationTest {
 
     @Test
@@ -67,6 +65,7 @@ class GatewayTest extends IntegrationTest {
             "{'model':'one-provider','messages':[{'role':'tool','content':'x'}]}",
             "{'model':'one-provider','messages':[{'role':'user','content':'x','name':'uncounted'}]}",
             "{'model':'one-provider','n':5,'messages':[{'role':'user','content':'x'}]}",
+            "{'model':'one-provider','stream_options':{},'messages':[{'role':'user','content':'x'}]}",
             "{'model':'one-provider','tools':[],'messages':[{'role':'user','content':'x'}]}",
             "{'model':'one-provider','max_tokens':0,'messages':[{'role':'user','content':'x'}]}",
             "{'model':'one-provider','max_tokens':null,'messages':[{'role':'user','content':'x'}]}",

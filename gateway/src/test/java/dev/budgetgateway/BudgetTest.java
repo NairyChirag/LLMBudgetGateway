@@ -106,6 +106,52 @@ class BudgetTest extends BudgetSupport {
         assertThat(ledger(team)).hasSize(1);
     }
 
+    /** A gateway that died must not leave its idempotency key blocked for 24 hours. */
+    @Test
+    void abandonedRequestsAreFailedButLiveOnesAreNot() throws Exception {
+        var team = team();
+        requests.begin(team.id(), "dead", new byte[0], "one-provider", false);
+        Thread.sleep(Duration.ofMillis(3_200));
+        requests.begin(team.id(), "live", new byte[0], "one-provider", false);
+        cleanup.sweep();
+        assertThat(db.sql("SELECT state FROM requests WHERE team_id = :t ORDER BY idempotency_key")
+                .param("t", team.id()).query(String.class).list()).containsExactly("FAILED", "RUNNING");
+    }
+
+    @Test
+    void aCostAboveTheHoldIsStillRecordedInFull() {
+        A.behave(new Behaviour(Mode.OK, null, null, null, null, null, null, 10, 1_000, true));
+        var team = team();
+        assertThat(chat(team, body("one-provider")).statusCode()).isEqualTo(200);
+        assertThat(ledger(team)).containsExactly(new Entry("ACTUAL", 601_500, "model-a"));
+    }
+
+    /** The sequence keeps counting when a transaction rolls back, so exactly the first two tries fail. */
+    @Test
+    void settlingIsRetriedWhenTheDatabaseFails() {
+        var team = team();
+        db.sql("CREATE SEQUENCE tries").update();
+        db.sql("""
+                CREATE FUNCTION fail_twice() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                    IF NEW.team_id = '%s' AND nextval('tries') <= 2 THEN
+                        RAISE EXCEPTION 'on purpose' USING ERRCODE = '40001';
+                    END IF;
+                    RETURN NEW;
+                END $$""".formatted(team.id())).update();
+        db.sql("CREATE TRIGGER fail_twice BEFORE INSERT ON ledger FOR EACH ROW EXECUTE FUNCTION fail_twice()").update();
+        try {
+            assertThat(chat(team, body("one-provider")).statusCode()).isEqualTo(200);
+            assertThat(ledger(team)).as("the app did not wait for the retries").isEmpty();
+            eventually(Duration.ofSeconds(5), "the retry", () -> !ledger(team).isEmpty());
+            assertThat(ledger(team)).containsExactly(new Entry("ACTUAL", REAL_COST, "model-a"));
+            assertThat(held(team)).isZero();
+        } finally {
+            db.sql("DROP TRIGGER fail_twice ON ledger").update();
+            db.sql("DROP FUNCTION fail_twice").update();
+            db.sql("DROP SEQUENCE tries").update();
+        }
+    }
+
     private UUID hold(TestTeam team) {
         var chat = new ChatRequest("one-provider", List.of(new ChatRequest.Message("user", "hello")), 100, false,
                 JsonMapper.shared().createObjectNode());

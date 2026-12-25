@@ -9,10 +9,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.test.context.TestPropertySource;
 
 /** Teams, rate limit and the usage report. */
-@TestPropertySource(properties = "gateway.budget-enforced=false")
 class AdminTest extends IntegrationTest {
 
     @Test
@@ -105,8 +103,9 @@ class AdminTest extends IntegrationTest {
                         VALUES (:r, :t, '', :m, false, 'SUCCEEDED')
                         """).param("t", team.id()).param("r", request).param("m", model).update();
         db.sql("""
-                        INSERT INTO attempts (id, request_id, team_id, period, provider, model, hold_amount, state, expires_at)
-                        VALUES (:a, :r, :t, '2020-03-01', 'p', :m, 1000, 'SETTLED', now())
+                        INSERT INTO attempts (id, request_id, team_id, period, provider, model, hold_amount, max_input_tokens,
+                                              input_price, output_price, state, expires_at)
+                        VALUES (:a, :r, :t, '2020-03-01', 'p', :m, 1000, 1, 1, 1, 'SETTLED', now())
                         """).param("a", attempt).param("r", request).param("t", team.id()).param("m", model).update();
         db.sql("""
                         INSERT INTO ledger (attempt_id, team_id, period, provider, model, input_tokens, output_tokens,

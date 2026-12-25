@@ -7,10 +7,6 @@
     <version>0.1.0</version>
   </parent>
   <artifactId>gateway</artifactId>
-  <properties>
-    <!-- Tests waiting for the hand-written parts. Run them with -DexcludedGroups= -->
-    <excludedGroups>handwritten</excludedGroups>
-  </properties>
   <dependencies>
     <dependency>
       <groupId>org.springframework.boot</groupId>
