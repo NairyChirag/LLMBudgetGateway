@@ -2,7 +2,7 @@
 
 A server between a company's apps and its AI providers. It checks a team's remaining budget **before** a request is sent, and blocks the request if the money isn't there. The full design is in [SPEC.md](SPEC.md).
 
-> **Work in progress: budgets are not enforced yet.** Placing holds, settling, the cleanup job and streaming are still to be written. Docker Compose runs the gateway as a plain pass-through until then.
+**The one promise:** a team's spent plus held money never goes above its monthly limit, even with hundreds of requests at once, crashes or provider failures. The only exception is a provider billing more than our price table allows. That is recorded in full and logged as an alert.
 
 ```mermaid
 flowchart LR
@@ -12,18 +12,20 @@ flowchart LR
     gateway --> db[(Postgres:<br/>teams, budgets,<br/>holds, ledger)]
 ```
 
-## Status
+## How it works
 
-| Part | State |
+1. Before each provider call, the most it could cost is set aside as a **hold**. If that does not fit the budget, the app gets `402` and no provider is called.
+2. When the call ends, the hold is **settled**: the real cost is charged and the rest is freed.
+3. If the real cost is unknown, the higher amount is charged and labelled `ESTIMATED` or `UNKNOWN`.
+4. If a gateway crashes, a cleanup job finishes its holds once they expire, after 5 minutes.
+
+| Part | Code |
 |---|---|
-| Teams, API keys, validation, rate limit, idempotency, usage report | Done, tested |
-| Retries and fallback for non-streamed requests | Done, tested |
-| `503` when Postgres is down | Done, tested |
-| Holds and settling: `JdbcBudgetLedger` | **To do**, tests ready (T1, T2, T4, T6, T7) |
-| Cleanup job: `ExpiredHoldCleanup` | **To do**, test ready (T5) |
-| Streaming: `StreamRelay` | **To do**, tests ready (T3 and more) |
-
-The unfinished parts answer `501`. With `GATEWAY_BUDGET_ENFORCED=true`, which is the default outside Compose, no request reaches a provider until holds work.
+| Holds and settling | [BudgetLedger](gateway/src/main/java/dev/budgetgateway/budget/BudgetLedger.java) |
+| Cleanup job | [ExpiredHoldCleanup](gateway/src/main/java/dev/budgetgateway/budget/ExpiredHoldCleanup.java) |
+| Retries and fallback | [AttemptRunner](gateway/src/main/java/dev/budgetgateway/chat/AttemptRunner.java) |
+| Streaming | [StreamRelay](gateway/src/main/java/dev/budgetgateway/chat/StreamRelay.java) |
+| Idempotency | [RequestStore](gateway/src/main/java/dev/budgetgateway/request/RequestStore.java) |
 
 ## Run it
 
@@ -60,13 +62,7 @@ Maven runs in Docker, so no Java is needed. The script mounts the Docker socket 
 .\scripts\mvn.ps1 test
 ```
 
-Tests for the unfinished parts are tagged `handwritten` and skipped by default. To run only those:
-
-```powershell
-.\scripts\mvn.ps1 test "-Dgroups=handwritten" "-DexcludedGroups="
-```
-
-After each one, the budget is compared with the ledger and the open holds (SPEC section 7).
+They cover T1 to T8 of the spec. After every budget and streaming test, the budgets are compared with the ledger and the open holds (SPEC section 7).
 
 ## Speed
 
@@ -74,9 +70,11 @@ Time added by the gateway itself, at 100 requests per second for 40 seconds afte
 
 | p50 | p99 | Target p99 |
 |---|---|---|
-| 2.52 ms | 3.65 ms | under 20 ms |
+| 4.84 ms | 7.12 ms | under 20 ms |
 
-**This is a baseline, not the final T9 result.** It was measured without holds or settling, which will add three transactions per request. Machine: Ryzen 5 5600, 16 GB RAM, Windows 11, everything in Docker Desktop (12 CPUs, 8 GB) on that one machine.
+This is the slower of two runs (the other had a p99 of 6.65 ms). All requests came from one team, which is the hardest case because they share one budget row. Machine: Ryzen 5 5600, 16 GB RAM, Windows 11, with the gateway, Postgres, fake providers and k6 all in Docker Desktop (12 CPUs, 8 GB) on that one machine.
+
+The first version missed the target, with a p99 between 76 and 456 ms. Requests were queueing for the budget row, which stayed locked across several round trips and disk syncs. Placing a hold is now one statement, settling updates the budget last, and the rate-limit counter no longer waits for the disk.
 
 With the stack running, repeat it with:
 
@@ -90,5 +88,8 @@ With the stack running, repeat it with:
 - If the connection breaks after a request was sent, it is treated like a timeout: charged as `UNKNOWN`, no retry on that provider.
 - Other `4xx` replies from a provider are neither retried nor sent to the fallback.
 - If a fallback attempt no longer fits the budget, the app gets the first provider's error, since `402` means no provider was called.
+- If the gateway stops mid-request, the cleanup job also marks the request as failed. Otherwise its idempotency key would answer `409` for 24 hours.
+- A broken stream ends with an `error` event and no `[DONE]`.
+- A disconnected app is noticed when the next piece of the stream is sent to it, and the provider call is then cancelled.
 - Repeating an idempotency key whose first try failed but was charged gets `409`.
 - `from` and `to` in the usage report are UTC days, both included.
