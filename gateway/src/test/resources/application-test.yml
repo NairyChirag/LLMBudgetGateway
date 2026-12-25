@@ -1,0 +1,25 @@
+gateway:
+  admin-token: test-admin
+  provider-deadline: 2s
+  connect-timeout: 1s
+  hold-ttl: 3s
+  retry-delay-min: 1ms
+  retry-delay-max: 5ms
+  providers:
+    dead: { base-url: "http://localhost:1/v1", enabled: true }
+    disabled: { base-url: "http://localhost:1/v1", enabled: false }
+  models:
+    - name: two-providers
+      targets:
+        - { provider: fake-a, model: model-a, input-price: 150, output-price: 600 }
+        - { provider: fake-b, model: model-b, input-price: 150, output-price: 600 }
+    - name: one-provider
+      targets:
+        - { provider: fake-a, model: model-a, input-price: 150, output-price: 600 }
+    - name: dead-first
+      targets:
+        - { provider: dead, model: x, input-price: 150, output-price: 600 }
+        - { provider: fake-b, model: model-b, input-price: 150, output-price: 600 }
+    - name: switched-off
+      targets:
+        - { provider: disabled, model: x, input-price: 150, output-price: 600 }
