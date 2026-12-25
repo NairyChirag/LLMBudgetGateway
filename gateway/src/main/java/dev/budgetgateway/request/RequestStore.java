@@ -1,5 +1,6 @@
 package dev.budgetgateway.request;
 
+import dev.budgetgateway.config.GatewayProperties;
 import dev.budgetgateway.web.ApiException;
 import java.time.Duration;
 import java.util.Arrays;
@@ -15,10 +16,12 @@ public class RequestStore {
 
     private final JdbcClient db;
     private final TransactionTemplate transaction;
+    private final Duration holdTtl;
 
-    RequestStore(JdbcClient db, TransactionTemplate transaction) {
+    RequestStore(JdbcClient db, TransactionTemplate transaction, GatewayProperties properties) {
         this.db = db;
         this.transaction = transaction;
+        this.holdTtl = properties.holdTtl();
     }
 
     /** @param savedResponse set when the answer already exists and nothing should run */
@@ -85,7 +88,7 @@ public class RequestStore {
                     throw conflict(earlier, "failed_after_charge",
                             "The original failed but may have been billed. Use a new key to try again");
                 }
-                db.sql("UPDATE requests SET state = 'RUNNING', outcome = NULL, finished_at = NULL WHERE id = :id")
+                db.sql("UPDATE requests SET state = 'RUNNING', outcome = NULL, finished_at = NULL, started_at = now() WHERE id = :id")
                         .param("id", earlier.id()).update();
                 return new Start(earlier.id(), null);
             }
@@ -109,6 +112,20 @@ public class RequestStore {
                          WHERE id = :id
                         """)
                 .param("response", response).param("id", id).update();
+    }
+
+    /**
+     * Fails requests whose gateway died, so their idempotency keys are not stuck on "still running". A live
+     * request always has an attempt that has not expired, or started less than one hold lifetime ago.
+     */
+    public void failAbandoned() {
+        db.sql("""
+                        UPDATE requests r SET state = 'FAILED', outcome = 'gateway_stopped', finished_at = now()
+                         WHERE state = 'RUNNING' AND started_at < now() - make_interval(secs => :ttl)
+                           AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.request_id = r.id
+                                              AND (a.state IN ('HELD', 'IN_FLIGHT') OR a.expires_at > now()))
+                        """)
+                .param("ttl", holdTtl.toMillis() / 1000.0).update();
     }
 
     public void failed(UUID id, String outcome) {
