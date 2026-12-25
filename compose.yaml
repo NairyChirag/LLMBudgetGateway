@@ -1,0 +1,45 @@
+name: budget-gateway
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: gateway
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: gateway
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway -h 127.0.0.1"]
+      interval: 2s
+      retries: 30
+
+  fake-a: &fake
+    build: { context: ., target: fake-provider }
+    environment: { PORT: "9100" }
+    ports: ["127.0.0.1:9101:9100"]
+
+  fake-b:
+    <<: *fake
+    ports: ["127.0.0.1:9102:9100"]
+
+  gateway:
+    build: { context: ., target: gateway }
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/gateway
+      FAKE_A_URL: http://fake-a:9100/v1
+      FAKE_B_URL: http://fake-b:9100/v1
+      GATEWAY_ADMIN_TOKEN: ${GATEWAY_ADMIN_TOKEN:-local-admin-token}
+      # Budgets are NOT checked until JdbcBudgetLedger is written. Then change this to true.
+      GATEWAY_BUDGET_ENFORCED: ${GATEWAY_BUDGET_ENFORCED:-false}
+    ports: ["127.0.0.1:${GATEWAY_PORT:-8080}:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      fake-a: { condition: service_started }
+      fake-b: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  pgdata:
