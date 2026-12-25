@@ -19,11 +19,6 @@ public class ApiException extends RuntimeException {
         return new ApiException(400, "invalid_request", message);
     }
 
-    /** For the parts the spec reserves for hand-writing that do not exist yet. */
-    public static ApiException notImplemented(String what) {
-        return new ApiException(501, "not_implemented", what + " is not implemented yet");
-    }
-
     public ApiException withRequestId(UUID id) {
         this.requestId = id;
         return this;

@@ -51,6 +51,10 @@ class ChatRequestParser {
         check(!body.has("n") || isInt(body.path("n")) && body.path("n").intValue() == 1, "n must be 1");
         check(!body.has("stream") || body.path("stream").isBoolean(), "stream must be true or false");
 
+        check(!body.has("stream_options")
+                        || body.path("stream").asBoolean(false) && body.path("stream_options").isObject(),
+                "stream_options must be an object and needs stream to be true");
+
         int maxTokens = defaultMaxTokens;
         if (body.has("max_tokens")) {
             JsonNode given = body.path("max_tokens");

@@ -11,6 +11,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import javax.net.ssl.SSLHandshakeException;
@@ -25,10 +26,13 @@ public class ProviderClient {
     private final GatewayProperties properties;
     private final JsonMapper json;
     private final HttpClient http;
+    private final ScheduledThreadPoolExecutor timer = new ScheduledThreadPoolExecutor(1,
+            Thread.ofPlatform().daemon().name("stream-deadlines").factory());
 
     ProviderClient(GatewayProperties properties, JsonMapper json) {
         this.properties = properties;
         this.json = json;
+        this.timer.setRemoveOnCancelPolicy(true);
         this.http = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(properties.connectTimeout())
@@ -38,11 +42,30 @@ public class ProviderClient {
     /** One non-streaming call. The deadline covers everything, from connecting to the last byte. */
     public ProviderResponse complete(ModelTarget target, JsonNode body) throws ProviderException {
         long start = System.nanoTime();
-        CompletableFuture<HttpResponse<byte[]>> call =
-                http.sendAsync(request(target, body), HttpResponse.BodyHandlers.ofByteArray());
-        HttpResponse<byte[]> response;
+        var response = send(target, body, HttpResponse.BodyHandlers.ofByteArray(), start);
+        checkStatus(response.statusCode(), start);
+        return new ProviderResponse(response.body(), usage(response.body()), since(start));
+    }
+
+    /** Opens a stream. The same total deadline keeps running until the stream is closed. */
+    public ProviderStream stream(ModelTarget target, JsonNode body) throws ProviderException {
+        long start = System.nanoTime();
+        var response = send(target, body, HttpResponse.BodyHandlers.ofInputStream(), start);
+        var stream = new ProviderStream(response.body(), start, properties.providerDeadline(), timer);
         try {
-            response = call.get(properties.providerDeadline().toNanos(), TimeUnit.NANOSECONDS);
+            checkStatus(response.statusCode(), start);
+        } catch (ProviderException e) {
+            stream.close();
+            throw e;
+        }
+        return stream;
+    }
+
+    private <T> HttpResponse<T> send(ModelTarget target, JsonNode body, HttpResponse.BodyHandler<T> handler,
+                                     long start) throws ProviderException {
+        CompletableFuture<HttpResponse<T>> call = http.sendAsync(request(target, body), handler);
+        try {
+            return call.get(properties.providerDeadline().toNanos(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
             call.cancel(true);
             throw new ProviderException(Kind.TIMEOUT, 0, since(start));
@@ -54,15 +77,16 @@ public class ProviderClient {
             throw new ProviderException(neverConnected(e.getCause()) ? Kind.CONNECT_FAILED : Kind.LOST_REPLY,
                     0, since(start));
         }
-        int status = response.statusCode();
+    }
+
+    private static void checkStatus(int status, long start) throws ProviderException {
         if (status / 100 != 2) {
             Kind kind = status == 429 ? Kind.RATE_LIMITED : status >= 500 ? Kind.SERVER_ERROR : Kind.REJECTED;
             throw new ProviderException(kind, status, since(start));
         }
-        return new ProviderResponse(response.body(), usage(response.body()), since(start));
     }
 
-    HttpRequest request(ModelTarget target, JsonNode body) {
+    private HttpRequest request(ModelTarget target, JsonNode body) {
         var provider = properties.providers().get(target.provider());
         var request = HttpRequest.newBuilder(URI.create(provider.baseUrl() + "/chat/completions"))
                 .header("Content-Type", "application/json")
@@ -75,15 +99,19 @@ public class ProviderClient {
 
     private Usage usage(byte[] body) {
         try {
-            JsonNode usage = json.readTree(body).path("usage");
-            JsonNode input = usage.path("prompt_tokens");
-            JsonNode output = usage.path("completion_tokens");
-            if (input.isIntegralNumber() && output.isIntegralNumber()
-                    && input.longValue() >= 0 && output.longValue() >= 0) {
-                return new Usage(input.longValue(), output.longValue());
-            }
+            return usage(json.readTree(body));
         } catch (JacksonException e) {
-            // Not JSON, so there is no usage to read.
+            return null;
+        }
+    }
+
+    /** The usage in a reply or stream event, or null if there is none. */
+    public static Usage usage(JsonNode reply) {
+        JsonNode input = reply.path("usage").path("prompt_tokens");
+        JsonNode output = reply.path("usage").path("completion_tokens");
+        if (input.isIntegralNumber() && output.isIntegralNumber()
+                && input.longValue() >= 0 && output.longValue() >= 0) {
+            return new Usage(input.longValue(), output.longValue());
         }
         return null;
     }
