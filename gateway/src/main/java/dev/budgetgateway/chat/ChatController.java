@@ -104,13 +104,11 @@ class ChatController {
             throw e;
         }
         context.waited(reply.latency());
-        record(attemptId, () -> {
-            if (reply.usage() != null) {
-                ledger.settleActual(attemptId, reply.usage(), reply.latency());
-            } else {
-                ledger.settleEstimated(attemptId, reply.body().length, reply.latency());
-            }
-        });
+        if (reply.usage() != null) {
+            ledger.settleActual(attemptId, reply.usage(), reply.latency());
+        } else {
+            ledger.settleEstimated(attemptId, reply.body().length, "ok", reply.latency());
+        }
         return reply;
     }
 
@@ -119,7 +117,7 @@ class ChatController {
         try {
             update.run();
         } catch (DataAccessException | TransactionException e) {
-            log.error("Could not record the end of {}", id, e);
+            log.error("Could not record the end of request {}", id, e);
         }
     }
 

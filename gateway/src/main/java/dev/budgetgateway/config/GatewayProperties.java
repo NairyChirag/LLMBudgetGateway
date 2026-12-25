@@ -8,7 +8,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("gateway")
 public record GatewayProperties(
         String adminToken,
-        boolean budgetEnforced,
         Duration providerDeadline,
         Duration connectTimeout,
         Duration holdTtl,

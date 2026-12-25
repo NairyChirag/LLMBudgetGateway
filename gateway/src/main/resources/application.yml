@@ -16,8 +16,6 @@ management.endpoints.web.exposure.include: health
 
 gateway:
   admin-token: ${GATEWAY_ADMIN_TOKEN:}
-  # false sends requests WITHOUT budget checks. Only for running the project before the ledger is written.
-  budget-enforced: ${GATEWAY_BUDGET_ENFORCED:true}
   provider-deadline: 120s
   connect-timeout: 5s
   hold-ttl: 300s

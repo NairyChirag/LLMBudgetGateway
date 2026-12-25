@@ -12,9 +12,7 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.TransactionException;
 
 /** Retries and fallback (spec section 5). Every attempt gets its own hold. */
 @Component
@@ -84,16 +82,11 @@ public class AttemptRunner {
         return attemptId;
     }
 
-    /** A failure to record is left to the cleanup job, which charges the full hold when it expires. */
     private void finish(UUID attemptId, ProviderException e) {
-        try {
-            if (e.kind().mayHaveBilled()) {
-                ledger.settleUnknown(attemptId, e.getMessage(), e.latency());
-            } else {
-                ledger.release(attemptId, e.getMessage(), e.latency());
-            }
-        } catch (DataAccessException | TransactionException failure) {
-            log.error("Attempt {} left to the cleanup job", attemptId, failure);
+        if (e.kind().mayHaveBilled()) {
+            ledger.settleUnknown(attemptId, e.getMessage(), e.latency());
+        } else {
+            ledger.release(attemptId, e.getMessage());
         }
     }
 

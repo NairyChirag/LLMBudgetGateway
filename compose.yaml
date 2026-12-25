@@ -29,8 +29,6 @@ services:
       FAKE_A_URL: http://fake-a:9100/v1
       FAKE_B_URL: http://fake-b:9100/v1
       GATEWAY_ADMIN_TOKEN: ${GATEWAY_ADMIN_TOKEN:-local-admin-token}
-      # Budgets are NOT checked until JdbcBudgetLedger is written. Then change this to true.
-      GATEWAY_BUDGET_ENFORCED: ${GATEWAY_BUDGET_ENFORCED:-false}
     ports: ["127.0.0.1:${GATEWAY_PORT:-8080}:8080"]
     depends_on:
       postgres: { condition: service_healthy }
