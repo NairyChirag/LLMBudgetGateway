@@ -1,0 +1,41 @@
+spring:
+  application.name: budget-gateway
+  threads.virtual.enabled: true
+  jackson.property-naming-strategy: SNAKE_CASE
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/gateway}
+    username: ${DATABASE_USER:gateway}
+    password: ${DATABASE_PASSWORD:gateway}
+    hikari:
+      maximum-pool-size: 20
+      connection-timeout: 5000
+      # A dead database must fail fast rather than hang every request.
+      data-source-properties: { connectTimeout: 3, socketTimeout: 15 }
+
+management.endpoints.web.exposure.include: health
+
+gateway:
+  admin-token: ${GATEWAY_ADMIN_TOKEN:}
+  # false sends requests WITHOUT budget checks. Only for running the project before the ledger is written.
+  budget-enforced: ${GATEWAY_BUDGET_ENFORCED:true}
+  provider-deadline: 120s
+  connect-timeout: 5s
+  hold-ttl: 300s
+  retry-delay-min: 100ms
+  retry-delay-max: 400ms
+  default-max-tokens: 1024
+  max-body-bytes: 1048576
+  providers:
+    fake-a: { base-url: "${FAKE_A_URL:http://localhost:9101/v1}", enabled: true }
+    fake-b: { base-url: "${FAKE_B_URL:http://localhost:9102/v1}", enabled: true }
+    # Any OpenAI-compatible API. Off by default. To use it, enable it and add a model below that targets it.
+    real:
+      base-url: ${REAL_PROVIDER_URL:https://api.openai.com/v1}
+      api-key: ${REAL_PROVIDER_API_KEY:}
+      enabled: ${REAL_PROVIDER_ENABLED:false}
+  # Prices are whole nano-dollars per token: $0.15 per million tokens is 150.
+  models:
+    - name: demo-model
+      targets:
+        - { provider: fake-a, model: demo-model-a, input-price: 150, output-price: 600 }
+        - { provider: fake-b, model: demo-model-b, input-price: 200, output-price: 800 }
