@@ -30,6 +30,10 @@ class UsageReport {
         if (to.isBefore(from)) {
             throw ApiException.badRequest("to must not be before from");
         }
+        // Dates far outside this do not fit in Postgres.
+        if (from.getYear() < 1 || to.getYear() > 9999) {
+            throw ApiException.badRequest("from and to must be in the years 1 to 9999");
+        }
         var groups = new LinkedHashSet<>(groupBy);
         if (groups.isEmpty() || !COLUMNS.keySet().containsAll(groups)) {
             throw ApiException.badRequest("group_by accepts team, model and day");

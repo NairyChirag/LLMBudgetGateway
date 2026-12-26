@@ -89,6 +89,7 @@ With the stack running, repeat it with:
 - Other `4xx` replies from a provider are neither retried nor sent to the fallback.
 - If a fallback attempt no longer fits the budget, the app gets the first provider's error, since `402` means no provider was called.
 - If the gateway stops mid-request, the cleanup job also marks the request as failed. Otherwise its idempotency key would answer `409` for 24 hours.
+- A stream that reaches the deadline is charged as `UNKNOWN`, even if part of it arrived. The provider may have billed for more than we received.
 - A broken stream ends with an `error` event and no `[DONE]`.
 - A disconnected app is noticed when the next piece of the stream is sent to it, and the provider call is then cancelled.
 - Repeating an idempotency key whose first try failed but was charged gets `409`.

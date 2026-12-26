@@ -9,6 +9,7 @@ import dev.budgetgateway.chat.ChatRequest;
 import dev.budgetgateway.fake.Behaviour;
 import dev.budgetgateway.fake.Behaviour.Mode;
 import dev.budgetgateway.provider.ModelTarget;
+import dev.budgetgateway.provider.ProviderClient;
 import dev.budgetgateway.provider.Usage;
 import dev.budgetgateway.request.RequestStore;
 import java.time.Duration;
@@ -124,6 +125,50 @@ class BudgetTest extends BudgetSupport {
         var team = team();
         assertThat(chat(team, body("one-provider")).statusCode()).isEqualTo(200);
         assertThat(ledger(team)).containsExactly(new Entry("ACTUAL", 601_500, "model-a"));
+    }
+
+    /** Too many tokens to multiply by a price. The app must still get its answer, so this may not throw. */
+    @Test
+    void impossibleUsageChargesTheFullHold() {
+        var team = team();
+        UUID attempt = hold(team);
+        budget.markInFlight(attempt);
+        assertThat(budget.settleActual(attempt, new Usage(1, Long.MAX_VALUE), Duration.ZERO)).isTrue();
+        assertThat(ledger(team)).containsExactly(new Entry("UNKNOWN", HOLD, "model-a"));
+        assertThat(held(team)).isZero();
+    }
+
+    @Test
+    void usageTooLargeToReadIsIgnored() {
+        assertThat(ProviderClient.usage(JSON.readTree("""
+                {"usage":{"prompt_tokens":1,"completion_tokens":99999999999999999999}}"""))).isNull();
+    }
+
+    /** The trigger makes the hold too old to send, as if the gateway had stalled right after placing it. */
+    @Test
+    void aHoldThatIsTooOldToSendIsReleasedAtOnce() {
+        var team = team();
+        db.sql("""
+                CREATE FUNCTION age_hold() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                    IF NEW.team_id = '%s' THEN
+                        NEW.expires_at = now() + interval '1 second';
+                    END IF;
+                    RETURN NEW;
+                END $$""".formatted(team.id())).update();
+        db.sql("CREATE TRIGGER age_hold BEFORE INSERT ON attempts FOR EACH ROW EXECUTE FUNCTION age_hold()").update();
+        try {
+            var refused = chat(team, body("one-provider"), "Idempotency-Key", "k");
+            assertThat(refused.statusCode()).isEqualTo(503);
+            assertThat(errorCode(refused)).isEqualTo("hold_expired");
+            assertThat(attemptStates(team)).containsExactly("RELEASED");
+            assertThat(held(team)).isZero();
+            assertThat(A.calls()).isZero();
+        } finally {
+            db.sql("DROP TRIGGER age_hold ON attempts").update();
+            db.sql("DROP FUNCTION age_hold").update();
+        }
+        assertThat(chat(team, body("one-provider"), "Idempotency-Key", "k").statusCode())
+                .as("nothing was charged, so the key may be used again").isEqualTo(200);
     }
 
     /** The sequence keeps counting when a transaction rolls back, so exactly the first two tries fail. */

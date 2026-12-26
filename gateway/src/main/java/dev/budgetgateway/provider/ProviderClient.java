@@ -105,11 +105,12 @@ public class ProviderClient {
         }
     }
 
-    /** The usage in a reply or stream event, or null if there is none. */
+    /** The usage in a reply or stream event, or null if there is none that makes sense. */
     public static Usage usage(JsonNode reply) {
         JsonNode input = reply.path("usage").path("prompt_tokens");
         JsonNode output = reply.path("usage").path("completion_tokens");
         if (input.isIntegralNumber() && output.isIntegralNumber()
+                && input.canConvertToLong() && output.canConvertToLong()
                 && input.longValue() >= 0 && output.longValue() >= 0) {
             return new Usage(input.longValue(), output.longValue());
         }

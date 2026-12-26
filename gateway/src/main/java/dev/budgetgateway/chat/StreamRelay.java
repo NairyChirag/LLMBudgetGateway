@@ -26,6 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 class StreamRelay {
     private static final String DONE = "[DONE]";
+    private static final String TIMEOUT = "stream_timeout";
 
     private final AttemptRunner attempts;
     private final ProviderClient provider;
@@ -65,6 +66,9 @@ class StreamRelay {
             stream.close();
             if (seen.usage != null) {
                 ledger.settleActual(attemptId, seen.usage, stream.elapsed());
+            } else if (TIMEOUT.equals(problem)) {
+                // The provider may have written, and billed, far more than reached us.
+                ledger.settleUnknown(attemptId, problem, stream.elapsed());
             } else {
                 ledger.settleEstimated(attemptId, seen.outputBytes, problem == null ? "ok" : problem, stream.elapsed());
             }
@@ -90,7 +94,7 @@ class StreamRelay {
             try {
                 event = stream.nextEvent();
             } catch (IOException e) {
-                return stream.timedOut() ? "stream_timeout" : "stream_broken";
+                return stream.timedOut() ? TIMEOUT : "stream_broken";
             }
             if (event == null) {
                 return "stream_broken";

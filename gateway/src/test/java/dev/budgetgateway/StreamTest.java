@@ -85,9 +85,19 @@ class StreamTest extends BudgetSupport {
         HTTP.sendAsync(chatRequest(team, streamBody("one-provider")).build(), HttpResponse.BodyHandlers.ofString())
                 .handle((reply, error) -> null).join();
         settled(team);
-        assertThat(ledger(team)).hasSize(1);
-        assertThat(ledger(team).getFirst().amount()).isLessThanOrEqualTo(HOLD);
+        assertThat(ledger(team)).containsExactly(new Entry("UNKNOWN", HOLD, "model-a"));
         eventually(Duration.ofSeconds(1), "the provider call to be cancelled", () -> A.disconnects() == 1);
+    }
+
+    /** One chunk arrives, then the provider is silent when the 2 second deadline passes. */
+    @Test
+    void aStreamThatStallsIsCutOffAndChargedInFull() {
+        A.behave(Behaviour.slowStream(5, 1_200));
+        var team = team();
+        var reply = chat(team, streamBody("one-provider"));
+        assertThat(reply.body()).contains("word").contains("stream_timeout").doesNotContain("[DONE]");
+        settled(team);
+        assertThat(ledger(team)).containsExactly(new Entry("UNKNOWN", HOLD, "model-a"));
     }
 
     private void settled(TestTeam team) {

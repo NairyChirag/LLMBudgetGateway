@@ -77,6 +77,7 @@ public class AttemptRunner {
             throw e.status() == 402 && last != null ? toApiError(last) : e;
         }
         if (!ledger.markInFlight(attemptId)) {
+            ledger.release(attemptId, "too late to send");
             throw new ApiException(503, "hold_expired", "The gateway was too slow to send this request");
         }
         return attemptId;

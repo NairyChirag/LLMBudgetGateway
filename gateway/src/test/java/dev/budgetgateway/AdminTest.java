@@ -20,8 +20,9 @@ class AdminTest extends IntegrationTest {
         while (LocalTime.now(ZoneOffset.UTC).getSecond() > 45) {
             Thread.sleep(500);
         }
-        for (int i = 1; i <= 60; i++) {
-            assertThat(chat(team, body("one-provider")).statusCode()).as("request " + i).isEqualTo(200);
+        // All at once, so that a slow machine does not run into the next minute.
+        for (var reply : atOnce(60, () -> chat(team, body("one-provider")))) {
+            assertThat(reply.get().statusCode()).isEqualTo(200);
         }
         var refused = chat(team, body("one-provider"));
         assertThat(refused.statusCode()).isEqualTo(429);
@@ -78,7 +79,8 @@ class AdminTest extends IntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"from=2020-01-01&to=2020-01-02&group_by=name;drop", "from=2020-01-02&to=2020-01-01",
-            "from=x&to=2020-01-01", "from=2020-01-01"})
+            "from=x&to=2020-01-01", "from=2020-01-01", "from=2020-01-01&to=%2B999999999-12-31",
+            "from=2020-01-01&to=%2B300000-01-01", "from=-999999999-01-01&to=2020-01-01"})
     void badUsageQueriesAreRefused(String query) {
         assertThat(admin("GET", "/admin/usage?" + query, "").statusCode()).isEqualTo(400);
     }

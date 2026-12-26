@@ -118,8 +118,20 @@ public class BudgetLedger {
                 .param("id", attemptId).param("deadline", seconds(providerDeadline)).update() == 1;
     }
 
-    /** The provider reported usage: charge the real cost, even in the unlikely case that it is above the hold. */
+    /**
+     * The provider reported usage: charge the real cost, even in the unlikely case that it is above the hold. Usage
+     * too large to be a cost at all tells us nothing, so then the full hold is charged.
+     */
     public boolean settleActual(UUID attemptId, Usage usage, Duration latency) {
+        try {
+            return settleReported(attemptId, usage, latency);
+        } catch (ArithmeticException e) {
+            log.error("ALERT: attempt {} reported impossible usage: {}", attemptId, usage);
+            return settleUnknown(attemptId, "impossible usage", latency);
+        }
+    }
+
+    private boolean settleReported(UUID attemptId, Usage usage, Duration latency) {
         return settle(attemptId, "ACTUAL", "ok", usage, latency, attempt -> {
             long cost = Math.addExact(Math.multiplyExact(usage.inputTokens(), attempt.inputPrice()),
                     Math.multiplyExact(usage.outputTokens(), attempt.outputPrice()));
